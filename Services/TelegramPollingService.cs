@@ -222,17 +222,13 @@ public class TelegramPollingService : IHostedService
 
         var conversation = _documentStore.AI.Conversation(PropertyAgent.AgentId,
             conversationId,
-            new AiConversationCreationOptions
-            {
-                Parameters = new Dictionary<string, object?>
-                {
-                    ["renterId"] = renter.Id,
-                    ["renterUnits"] = renterUnits,
-                    ["currentDate"] = DateTime.Today.ToString("yyyy-MM-dd")
-                }
-            });
+            new AiConversationCreationOptions()
+                // renterId and renterUnits scope the agent and must stay invisible to the model
+                .AddParameter("renterId", renter.Id, new AiConversationParameterOptions { SendToModel = false })
+                .AddParameter("renterUnits", renterUnits, new AiConversationParameterOptions { SendToModel = false })
+                .AddParameter("currentDate", DateTime.Today.ToString("yyyy-MM-dd")));
 
-        conversation.Handle<PropertyAgent.ChargeCardArgs>("ChargeCard", async args =>
+        conversation.Handle<PropertyAgent.ChargeCardArgs, string>("ChargeCard", async args =>
         {
             using var paySession = _documentStore.OpenAsyncSession();
 
@@ -255,7 +251,7 @@ public class TelegramPollingService : IHostedService
             return $"Successfully charged {totalPaid:C2} to {card.Type} ending in {card.Last4Digits}.";
         });
 
-        conversation.Handle<PropertyAgent.CreateServiceRequestArgs>("CreateServiceRequest", async args =>
+        conversation.Handle<PropertyAgent.CreateServiceRequestArgs, string>("CreateServiceRequest", async args =>
         {
             using var session = _documentStore.OpenAsyncSession();
             var unitId = renterUnits.FirstOrDefault();
@@ -284,8 +280,6 @@ public class TelegramPollingService : IHostedService
 
         var msg = new StringBuilder();
         Task<Message>? previous = null;
-
-        var result = await conversation.RunAsync<PropertyAgent.Reply>(cancellationToken);
 
         var result = await conversation.StreamAsync<PropertyAgent.Reply>(x => x.Answer, s =>
         {
